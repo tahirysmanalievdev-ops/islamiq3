@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Islamiq</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;800&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg: #040504; --card: #0d110d; --primary: #10b981; --accent: #064e3b;
+            --text: #ffffff; --muted: #94a3b8; --gold: #fbbf24; --error: #ef4444; --warning: #f59e0b;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background: var(--bg); color: var(--text); overflow-x: hidden; }
+        
+        #app { max-width: 500px; margin: 0 auto; min-height: 100vh; padding: 20px 20px 140px 20px; }
+
+        /* Loader */
+        #loader { position: fixed; inset: 0; background: var(--bg); z-index: 10001; display: flex; align-items: center; justify-content: center; }
+        .spinner { width: 50px; height: 50px; border: 4px solid var(--accent); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Navigation */
+        nav { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); width: 92%; background: rgba(13, 17, 13, 0.95); backdrop-filter: blur(20px); border-radius: 30px; display: flex; padding: 12px; border: 1px solid rgba(255,255,255,0.1); z-index: 9999; }
+        .nav-link { color: var(--muted); cursor: pointer; font-size: 0.6rem; font-weight: 800; text-align: center; flex: 1; transition: 0.3s; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+        .nav-link.active { color: var(--primary); }
+        .nav-link svg { width: 22px; height: 22px; }
+
+        /* Screen Animations */
+        .screen { display: none; opacity: 0; transform: translateY(15px); transition: 0.4s ease; }
+        .screen.active { display: block; opacity: 1; transform: translateY(0); }
+
+        /* UI Blocks */
+        .glass { background: var(--card); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 28px; padding: 24px; margin-bottom: 20px; }
+        .btn { width: 100%; padding: 18px; border-radius: 20px; border: none; font-weight: 800; cursor: pointer; transition: 0.2s; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 0.9rem; }
+        .btn-p { background: var(--primary); color: #000; }
+        
+        .lang-bar { display: flex; gap: 10px; margin-bottom: 25px; overflow-x: auto; padding-bottom: 5px; }
+        .lang-chip { background: var(--card); color: var(--muted); border: 1px solid #222; padding: 10px 20px; border-radius: 50px; cursor: pointer; font-weight: 800; font-size: 0.75rem; }
+        .lang-chip.active { background: var(--primary); color: #000; border-color: var(--primary); }
+
+        .arabic { font-family: 'Amiri', serif; font-size: 1.8rem; color: var(--primary); direction: rtl; }
+        .scroll-v { height: 450px; overflow-y: auto; padding-right: 10px; }
+
+        /* Tasbih & Tools */
+        .tasbih { width: 180px; height: 180px; border: 8px solid var(--accent); border-radius: 50%; margin: 30px auto; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
+        .tasbih:active { transform: scale(0.95); border-color: var(--primary); }
+        
+        .res-box { padding: 15px; border-radius: 15px; margin-top: 15px; font-weight: 800; text-align: center; display: none; }
+        .haram { background: var(--error); color: white; }
+        .halal { background: var(--primary); color: black; }
+        .mushbooh { background: var(--warning); color: black; }
+
+        /* CALENDAR STYLES */
+        .cal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .cal-header h2 { font-size: 1.2rem; font-weight: 800; }
+        .cal-btn { background: var(--card); border: 1px solid #333; color: var(--primary); width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+        
+        .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-bottom: 20px; }
+        .cal-day-name { text-align: center; font-size: 0.7rem; color: var(--muted); font-weight: 700; padding-bottom: 10px; }
+        
+        .day-cell { 
+            background: #111; border-radius: 12px; height: 60px; display: flex; flex-direction: column; 
+            align-items: center; justify-content: center; cursor: pointer; position: relative; border: 1px solid transparent;
+        }
+        .day-cell.empty { background: transparent; pointer-events: none; }
+        .day-cell.today { border-color: var(--primary); background: rgba(16, 185, 129, 0.1); }
+        .day-cell.friday { color: var(--gold); }
+        .day-cell .g-date { font-weight: 800; font-size: 0.9rem; }
+        .day-cell .h-date { font-size: 0.6rem; color: var(--muted); margin-top: 2px; }
+        .day-cell.friday .h-date { color: rgba(251, 191, 36, 0.7); }
+        
+        /* Event Dot */
+        .event-dot { width: 6px; height: 6px; background: var(--gold); border-radius: 50%; position: absolute; bottom: 6px; }
+        .event-dot.ramadan { background: var(--primary); box-shadow: 0 0 5px var(--primary); }
+        
+        /* Calendar Modal */
+        #cal-modal { 
+            position: fixed; inset: 0; background: rgba(0,0,0,0.85); backdrop-filter: blur(5px); z-index: 10000; 
+            display: none; align-items: center; justify-content: center; padding: 20px;
+        }
+        .cal-modal-content { 
+            background: var(--card); border: 1px solid var(--accent); width: 100%; max-width: 400px; 
+            border-radius: 24px; padding: 24px; position: relative; animation: modalUp 0.3s ease;
+        }
+        @keyframes modalUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        
+        .task-row { display: flex; justify-content: space-between; padding: 12px; background: #1a1a1a; margin-bottom: 8px; border-radius: 12px; align-items: center; }
+        .task-row input { width: 20px; height: 20px; accent-color: var(--primary); }
+
+        /* Dark/Light toggle */
+        #theme-toggle { position: fixed; top: 20px; right: 20px; background: var(--primary); color:#000; padding:10px 15px; border-radius:20px; font-weight:800; cursor:pointer; z-index:9999; }
+        /* Daily Popup */
+        #daily-popup { position: fixed; bottom: 80px; left:50%; transform:translateX(-50%); background:var(--card); padding:20px 25px; border-radius:25px; border:1px solid var(--accent); max-width:300px; text-align:center; display:none; z-index:9999; }
+        #daily-popup button { margin-top:10px; padding:5px 10px; border:none; border-radius:10px; background:var(--primary); color:#000; cursor:pointer; font-weight:700; }
+    </style>
+</head>
+<body>
+
+<div id="loader"><div class="spinner"></div></div>
+
+<div id="app">
+    <div class="lang-bar">
+        <div class="lang-chip active" onclick="setLang('en', this)">English</div>
+        <div class="lang-chip" onclick="setLang('ru', this)">Русский</div>
+        <div class="lang-chip" onclick="setLang('ky', this)">Кыргызча</div>
+    </div>
+    <div id="theme-toggle" onclick="toggleTheme()">Light Mode</div>
+    <div id="daily-popup"><p id="daily-text"></p><button onclick="closeDaily()">Close</button></div>
+
+    <header style="display:flex; justify-content:space-between; align-items:center; margin-bottom:25px;">
+        <h1 style="font-weight:900; letter-spacing:-1.5px; font-size: 1.8rem; color: #fff;">ISLAMIQ</h1>
+        <div style="background:var(--card); padding:10px 20px; border-radius:50px; font-weight:800; border:1px solid #222;">🔥 <span id="streak-num">0</span></div>
+    </header>
+
+    <!-- HOME SCREEN -->
+    <section id="home" class="screen active">
+        <div class="glass" style="background: linear-gradient(135deg, #064e3b, #0d110d); border:none; text-align:center;">
+            <p id="t-next-label" style="font-size: 0.75rem; font-weight: 800; color: var(--primary); text-transform:uppercase;">Next Prayer</p>
+            <h2 id="p-name" style="font-size: 2.8rem; margin: 10px 0;">--:--</h2>
+            <div id="p-timer" style="font-size: 1.2rem; letter-spacing: 3px;">00:00:00</div>
+        </div>
+        <h3 id="t-routine-title" style="margin: 25px 0 15px 0;">Daily Routine</h3>
+        <div id="routine-list"></div>
+    </section>
+
+    <!-- QURAN SCREEN -->
+    <section id="quran" class="screen">
+        <div id="q-main">
+            <input type="text" id="qSearch" onkeyup="filterQuran()" style="width:100%; padding:18px; background:var(--card); border:1px solid var(--accent); border-radius:20px; color:white; margin-bottom:20px;">
+            <div id="q-list" class="scroll-v"></div>
+        </div>
+        <div id="q-reader" style="display:none;">
+            <button onclick="closeReader()" class="btn" style="background:#222; width:auto; margin-bottom:15px;" id="t-back">Back</button>
+            <div id="v-container"></div>
+        </div>
+    </section>
+
+    <!-- QIBLA SCREEN -->
+    <section id="qibla-screen" class="screen">
+        <div class="glass" style="text-align:center;">
+            <h3 id="t-qibla-title">Qibla Finder</h3>
+            <p style="font-size: 0.8rem; color: var(--muted); margin-bottom: 20px;">Align the needle with the Kaaba</p>
+            
+            <div id="compass-container" style="position: relative; width: 250px; height: 250px; margin: 0 auto; border: 4px solid var(--accent); border-radius: 50%; background: #111;">
+                <div id="compass-rose" style="position: absolute; width: 100%; height: 100%; transition: transform 0.1s ease-out;">
+                    <div style="position: absolute; top: 5px; left: 50%; transform: translateX(-50%); font-weight: 800; color: var(--primary);">N</div>
+                    <div id="qibla-needle" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; transform: rotate(0deg);">
+                         <div style="position: absolute; top: 20px; left: 50%; transform: translateX(-50%); font-size: 2rem;">🕋</div>
+                    </div>
+                </div>
+                <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 15px; height: 15px; background: var(--primary); border-radius: 50%; border: 3px solid #000;"></div>
+            </div>
+            
+            <div style="margin-top: 30px;">
+                <p id="qibla-degrees" style="font-size: 1.5rem; font-weight: 800; color: var(--primary);">--°</p>
+                <p id="qibla-status" style="font-size: 0.7rem; color: var(--muted); margin-top: 5px;">Calibrating...</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- TOOLS SCREEN -->
+    <section id="tools" class="screen">
+        <div class="tasbih" onclick="countTasbih()">
+            <div id="t-num" style="font-size: 4rem; font-weight:900;">0</div>
+            <p id="t-tap" style="font-size:0.7rem; font-weight:800; color:var(--primary);">TAP</p>
+        </div>
+
+        <div class="glass">
+            <h3 id="t-scan-title">E-Code Scanner</h3>
+            <input type="text" id="e-input" placeholder="e.g. E120" style="width:100%; padding:15px; background:#1a1a1a; border:1px solid var(--accent); border-radius:15px; color:#fff; margin:15px 0;">
+            <button class="btn btn-p" onclick="checkECode()" id="t-scan-btn">Check</button>
+            <div id="e-result" class="res-box"></div>
+        </div>
+
+        <h3 id="t-names-title" style="margin: 30px 0 15px 0;">99 Names</h3>
+        <div id="names-grid" class="scroll-v" style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;"></div>
+    </section>
+
+    <!-- CALENDAR SCREEN (Replaced Quiz) -->
+    <section id="calendar" class="screen">
+        <div class="glass">
+            <div class="cal-header">
+                <div class="cal-btn" onclick="changeMonth(-1)">&#8249;</div>
+                <h2 id="cal-month-year">...</h2>
+                <div class="cal-btn" onclick="changeMonth(1)">&#8250;</div>
+            </div>
+            <div class="cal-grid" id="cal-grid"></div>
+        </div>
+        <div style="text-align:center; font-size:0.8rem; color:var(--muted);">*Hijri dates are approximate</div>
+    </section>
+
+    <!-- CALENDAR DAY MODAL -->
+    <div id="cal-modal">
+        <div class="cal-modal-content">
+            <div style="display:flex; justify-content:space-between; margin-bottom:15px;">
+                <h3 id="modal-date-title">Date</h3>
+                <span onclick="closeModal()" style="cursor:pointer; font-weight:800; color:var(--error);">✕</span>
+            </div>
+            
+            <p id="modal-islamic-event" style="color:var(--gold); font-size:0.9rem; margin-bottom:15px; font-weight:700;"></p>
+
+            <h4 style="margin-bottom:10px; color:var(--primary);">Prayers Completed</h4>
+            <div id="modal-prayers">
+                <!-- Injected via JS -->
+            </div>
+
+            <h4 style="margin:15px 0 10px 0; color:var(--primary);">Personal Notes</h4>
+            <textarea id="modal-note" placeholder="Reflections..." style="width:100%; background:#111; border:1px solid #333; color:#fff; padding:10px; border-radius:12px; height:80px; resize:none;"></textarea>
+
+            <button class="btn btn-p" onclick="saveDayData()" style="margin-top:15px;">Save</button>
+        </div>
+    </div>
+
+    <!-- NAVBAR -->
+    <nav>
+        <div class="nav-link active" onclick="showTab('home', this)"><svg fill="currentColor" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg><span id="n-home">Home</span></div>
+        <div class="nav-link" onclick="showTab('quran', this)"><svg fill="currentColor" viewBox="0 0 24 24"><path d="M12 3L1 9l4 2.18v6L12 21l7-3.82v-6l4-2.18L12 3z"/></svg><span id="n-quran">Quran</span></div>
+        <div class="nav-link" onclick="showTab('qibla-screen', this)">
+            <svg fill="currentColor" viewBox="0 0 24 24"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71L12 2z"/></svg>
+            <span id="n-qibla">Qibla</span>
+        </div>
+        <div class="nav-link" onclick="showTab('tools', this)"><svg fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg><span id="n-dhikr">Tools</span></div>
+        <!-- Updated to Calendar -->
+        <div class="nav-link" onclick="showTab('calendar', this)">
+            <svg fill="currentColor" viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 002 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2zm-7 5h5v5h-5v-5z"/></svg>
+            <span id="n-calendar">Calendar</span>
+        </div>
+    </nav>
+</div>
+
+<script>
+/** --- CONFIG & TRANSLATIONS --- **/
+const trans = {
+    en: {
+        n_home: "Home", n_quran: "Quran", n_qibla: "Qibla", n_dhikr: "Tools", n_calendar: "Calendar",
+        next: "Next Prayer", routine: "Daily Routine", back: "Back", mosques: "Mosques", halal: "Halal",
+        tap: "TAP TO COUNT", names: "99 Names of Allah", scan: "E-Code Scanner", btn_scan: "Check",
+        search: "Search Surah...",
+        fajr: "Fajr", dhuhr: "Dhuhr", asr: "Asr", maghrib: "Maghrib", isha: "Isha",
+        h: "h", m: "m", s: "s",
+        st_halal: "HALAL", st_haram: "HARAM", st_doubt: "MUSHBOOH (Doubtful)",
+        months: ["January","February","March","April","May","June","July","August","September","October","November","December"]
+    },
+    ru: {
+        n_home: "Главная", n_quran: "Коран", n_qibla: "Кибла", n_dhikr: "Инструменты", n_calendar: "Календарь",
+        next: "Следующая молитва", routine: "Распорядок дня", back: "Назад", mosques: "Мечети", halal: "Халяль",
+        tap: "НАЖМИТЕ", names: "99 Имен Аллаха", scan: "Сканер добавок", btn_scan: "Проверить",
+        search: "Поиск Суры...",
+        fajr: "Фаджр", dhuhr: "Зухр", asr: "Аср", maghrib: "Магриб", isha: "Иша",
+        h: "ч", m: "м", s: "с",
+        st_halal: "ХАЛЯЛЬ", st_haram: "ХАРАМ", st_doubt: "СОМНИТЕЛЬНО",
+        months: ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"]
+    },
+    ky: {
+        n_home: "Башкы", n_quran: "Куран", n_qibla: "Кыбыла", n_dhikr: "Куралдар", n_calendar: "Календарь",
+        next: "Кийинки намаз", routine: "Күн тартиби", back: "Артка", mosques: "Мечиттер", halal: "Халал",
+        tap: "САНА", names: "Аллахтын 99 ысымы", scan: "Кошулмалар", btn_scan: "Текшерүү",
+        search: "Сүрөө издөө...",
+        fajr: "Багымдат", dhuhr: "Бешим", asr: "Аср", maghrib: "Шам", isha: "Куптан",
+        h: "с", m: "м", s: "сек",
+        st_halal: "ХАЛАЛ", st_haram: "ХАРАМ", st_doubt: "ШЕКТҮҮ",
+        months: ["Үчтүн айы","Бирдин айы","Жалган куран","Чын куран","Бугу","Кулжа","Теке","Баш оона","Аяк оона","Тогуздун айы","Жетинин айы","Бештин айы"]
+    }
+};
+
+/** --- MASSIVE E-CODE DATABASE --- **/
+const eDatabase = {
+    haram: ["E120","E441","E542","E904","E913","E920","E921","E966","E1100","E1101","E1105"],
+    mushbooh: ["E101","E153","E160","E252","E306","E322","E422","E430","E431","E432","E433","E434","E471","E472","E621"],
+    halal: ["E100","E300","E330","E407","E440","E140","E141","E150"]
+};
+
+/** --- APP STATE & ENGINE --- **/
+let cur = 'en', map, userPos = [42.87, 74.59], tCount = 0, surahs = [], pTimer;
+// Calendar State
+let calDate = new Date();
+let currentModalDateKey = ""; 
+
+window.onload = () => {
+    initStreak();
+    setLang('en', document.querySelector('.lang-chip'));
+    loadQuran();
+    loadNames();
+    initPrayer();
+    renderCalendar(); // Init calendar
+    setTimeout(() => { document.getElementById('loader').style.display='none'; }, 1000);
+    
+    // Geolocation
+    if(navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(p => { 
+            userPos = [p.coords.latitude, p.coords.longitude]; 
+            initPrayer(); 
+        });
+    }
+};
+
+/** --- UI & ROUTINE FUNCTIONS --- **/
+function celebrateCheckbox(el) {
+    el.style.transition = "transform 0.2s";
+    el.style.transform = "scale(1.3)";
+    setTimeout(() => el.style.transform = "scale(1)", 200);
+    confetti({ particleCount: 30, spread: 60, origin: { y: 0.6 }, colors: ['#10b981','#fbbf24'] });
+}
+
+function initStreak() {
+    const last = localStorage.getItem('lastV');
+    const today = new Date().toDateString();
+    let s = parseInt(localStorage.getItem('streak')) || 0;
+    if(last && last !== today) {
+        const d = (new Date(today)-new Date(last))/86400000;
+        if(d === 1) s++; else if(d > 1) s = 0;
+    }
+    localStorage.setItem('lastV', today);
+    localStorage.setItem('streak', s);
+    document.getElementById('streak-num').innerText = s;
+}
+
+function setLang(lang, el) {
+    cur = lang;
+    document.querySelectorAll('.lang-chip').forEach(c => c.classList.remove('active'));
+    if (el) el.classList.add('active');
+    const t = trans[lang];
+
+    const safeSet = (id, value) => { const e = document.getElementById(id); if(e) e.innerText = value; };
+
+    safeSet('n-home', t.n_home);
+    safeSet('n-quran', t.n_quran);
+    safeSet('n-qibla', t.n_qibla);
+    safeSet('n-dhikr', t.n_dhikr);
+    safeSet('n-calendar', t.n_calendar);
+    
+    safeSet('t-next-label', t.next);
+    safeSet('t-routine-title', t.routine);
+    safeSet('t-back', t.back);
+    safeSet('t-tap', t.tap);
+    safeSet('t-scan-title', t.scan);
+    safeSet('t-scan-btn', t.btn_scan);
+    safeSet('t-names-title', t.names);
+    
+    const qSearchEl = document.getElementById('qSearch'); if(qSearchEl) qSearchEl.placeholder = t.search;
+
+    renderRoutine();
+    renderCalendar(); // Re-render calendar for language
+}
+
+function renderRoutine() {
+    const list = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+    document.getElementById('routine-list').innerHTML = list.map(p => `
+        <div class="glass" style="display:flex; justify-content:space-between; align-items:center; padding:15px; margin-bottom:10px;">
+            <span style="font-weight:700;">${trans[cur][p]}</span>
+            <input type="checkbox" style="width:22px; height:22px; accent-color:var(--primary);" onchange="celebrateCheckbox(this)">
+        </div>
+    `).join('');
+}
+
+async function initPrayer() {
+    if(pTimer) clearInterval(pTimer);
+    try {
+        // ensure we pass the user's timezone to Aladhan to get times in correct zone
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+        const dateStr = new Date().toISOString().split('T')[0];
+        const res = await fetch(`https://api.aladhan.com/v1/timings/${dateStr}?latitude=${userPos[0]}&longitude=${userPos[1]}&method=2&timezonestring=${encodeURIComponent(tz)}`);
+        const d = await res.json();
+        const tim = d.data.timings;
+        const keys = ['Fajr','Dhuhr','Asr','Maghrib','Isha'];
+
+        pTimer = setInterval(() => {
+            const now = new Date();
+            let next = null;
+            for (let k of keys) {
+                // sanitize time string (some platforms may append timezone names)
+                let timeStr = (tim && tim[k]) ? String(tim[k]) : null;
+                if(!timeStr) continue;
+                const m = timeStr.match(/(\d{1,2}:\d{2})/);
+                if(m) timeStr = m[1];
+                const [hh, mm] = timeStr.split(':').map(n => parseInt(n, 10));
+                // construct date with today's date but explicit hours/minutes to avoid parsing issues on Android
+                const pDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 0, mm || 0, 0, 0);
+                if(pDate > now) { next = { n: k.toLowerCase(), t: pDate }; break; }
+            }
+            if(!next) {
+                // next day's Fajr
+                let timeStr = (tim && tim['Fajr']) ? String(tim['Fajr']) : '00:00';
+                const m = timeStr.match(/(\d{1,2}:\d{2})/);
+                if(m) timeStr = m[1];
+                const [hh, mm] = timeStr.split(':').map(n => parseInt(n,10));
+                const pDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, hh || 0, mm || 0, 0, 0);
+                next = { n: 'fajr', t: pDate };
+            }
+
+            // update UI safely
+            try {
+                document.getElementById('p-name').innerText = (trans[cur] && trans[cur][next.n]) ? trans[cur][next.n] : next.n;
+                const diff = next.t - now;
+                const hr = Math.floor(diff/3600000), mi = Math.floor((diff%3600000)/60000), se = Math.floor((diff%60000)/1000);
+                document.getElementById('p-timer').innerText = `${hr}${trans[cur].h} ${mi}${trans[cur].m} ${se}${trans[cur].s}`;
+            } catch(e) { /* ignore UI errors */ }
+        }, 1000);
+    } catch(e) {
+        console.error('initPrayer error', e);
+    }
+}
+
+/** --- QURAN & TOOLS --- **/
+async function loadQuran() {
+    const res = await fetch('https://api.alquran.cloud/v1/surah');
+    const d = await res.json(); surahs = d.data;
+    renderSurahs(surahs);
+}
+
+function renderSurahs(list) {
+    document.getElementById('q-list').innerHTML = list.map(s => `
+        <div class="glass" style="display:flex; justify-content:space-between; align-items:center; cursor:pointer;" onclick="readSurah(${s.number})">
+            <span>${s.number}. ${s.englishName}</span>
+            <span class="arabic" style="font-size:1.1rem;">${s.name}</span>
+        </div>
+    `).join('');
+}
+
+async function readSurah(n) {
+    document.getElementById('q-main').style.display='none';
+    document.getElementById('q-reader').style.display='block';
+    const res = await fetch(`https://api.alquran.cloud/v1/surah/${n}/editions/quran-uthmani,en.asad`);
+    const d = await res.json();
+    document.getElementById('v-container').innerHTML = d.data[0].ayahs.map((a, i) => `
+        <div style="margin-bottom:20px; border-bottom:1px solid #222; padding-bottom:10px;">
+            <p class="arabic" style="text-align:right;">${a.text}</p>
+            <p style="font-size:0.8rem; color:var(--muted);">${d.data[1].ayahs[i].text}</p>
+        </div>
+    `).join('');
+}
+
+function closeReader() { document.getElementById('q-main').style.display='block'; document.getElementById('q-reader').style.display='none'; }
+
+function filterQuran() {
+    const v = document.getElementById('qSearch').value.toLowerCase();
+    renderSurahs(surahs.filter(s => s.englishName.toLowerCase().includes(v)));
+}
+
+function checkECode() {
+    const code = document.getElementById('e-input').value.toUpperCase().trim();
+    const res = document.getElementById('e-result');
+    res.style.display = 'block';
+    if(eDatabase.haram.includes(code)) { res.innerText = trans[cur].st_haram; res.className = 'res-box haram'; }
+    else if(eDatabase.mushbooh.includes(code)) { res.innerText = trans[cur].st_doubt; res.className = 'res-box mushbooh'; }
+    else { res.innerText = trans[cur].st_halal; res.className = 'res-box halal'; }
+}
+
+async function loadNames() {
+    const res = await fetch('https://api.aladhan.com/v1/asmaAlHusna');
+    const d = await res.json();
+    document.getElementById('names-grid').innerHTML = d.data.map(n => `
+        <div class="glass" style="text-align:center; padding:15px; margin:0;">
+            <div class="arabic" style="font-size:1.2rem;">${n.name}</div>
+            <div style="font-size:0.6rem; color:var(--primary);">${n.transliteration}</div>
+        </div>
+    `).join('');
+}
+
+/** --- CALENDAR SYSTEM (PURE JS) --- **/
+
+// Pure JS Hijri Calculator (Kuwaiti Algorithm approximation)
+function getHijriDate(date) {
+    let day = date.getDate();
+    let month = date.getMonth();
+    let year = date.getFullYear();
+    let m = month + 1;
+    let y = year;
+    if (m < 3) { y -= 1; m += 12; }
+
+    let a = Math.floor(y / 100);
+    let b = 2 - a + Math.floor(a / 4);
+    if (y < 1583) b = 0;
+    if (y == 1582) {
+        if (m > 10)  b = -10;
+        if (m == 10) { b = 0; if (day > 4) b = -10; }
+    }
+
+    let jd = Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + day + b - 1524;
+    
+    let i = 10631.0 / 30.0;
+    let epochAstro = 1948084;
+    let shift1 = 8.01 / 60.0;
+    
+    let z = jd - epochAstro;
+    let cyc = Math.floor(z / 10631.0);
+    z = z - 10631.0 * cyc;
+    let j = Math.floor((z - shift1) / i);
+    let iy = 30 * cyc + j;
+    z = z - Math.floor(j * i + shift1);
+    let im = Math.floor((z + 28.5001) / 29.5);
+    if (im == 13) im = 12;
+    let id = z - Math.floor(29.5001 * im - 29);
+
+    return { day: id, month: im, year: iy }; // Month 1-12
+}
+
+const islamicMonths = ["Muharram","Safar","Rabi I","Rabi II","Jumada I","Jumada II","Rajab","Sha'ban","Ramadan","Shawwal","Dhul-Q.","Dhul-H."];
+
+const islamicEvents = {
+    "1-1": "Islamic New Year",
+    "1-10": "Ashura",
+    "3-12": "Mawlid al-Nabi",
+    "7-27": "Isra & Mi'raj",
+    "8-15": "Laylat al-Bara'ah",
+    "9-1": "Start of Ramadan",
+    "10-1": "Eid al-Fitr",
+    "12-9": "Day of Arafah",
+    "12-10": "Eid al-Adha",
+    "12-11": "Tashreeq", "12-12": "Tashreeq", "12-13": "Tashreeq"
+};
+
+function getIslamicEvent(hDay, hMonth) {
+    const key = `${hMonth}-${hDay}`;
+    // Fixed Events
+    if(islamicEvents[key]) return islamicEvents[key];
+    // Laylat al-Qadr (Odd nights of last 10 days of Ramadan)
+    if(hMonth === 9 && hDay >= 21 && hDay % 2 !== 0) return "Laylat al-Qadr?";
+    // Ayyam al-Beed (13,14,15 of every month)
+    if((hDay >= 13 && hDay <= 15)) return "Ayyam al-Beed";
+    return null;
+}
+
+function changeMonth(dir) {
+    calDate.setMonth(calDate.getMonth() + dir);
+    renderCalendar();
+}
+
+function renderCalendar() {
+    const year = calDate.getFullYear();
+    const month = calDate.getMonth();
+    
+    document.getElementById('cal-month-year').innerText = `${trans[cur].months[month]} ${year}`;
+    
+    const firstDay = new Date(year, month, 1).getDay(); // 0 = Sunday
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    
+    const grid = document.getElementById('cal-grid');
+    grid.innerHTML = ""; // clear
+
+    // Headers
+    const daysShort = cur === 'en' ? ['Su','Mo','Tu','We','Th','Fr','Sa'] :
+                      cur === 'ru' ? ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'] :
+                                     ['Жш','Дш','Шш','Шр','Бш','Жм','Иш'];
+    
+    daysShort.forEach(d => {
+        grid.innerHTML += `<div class="cal-day-name">${d}</div>`;
+    });
+
+    // Empty slots
+    for(let i = 0; i < firstDay; i++) {
+        grid.innerHTML += `<div class="day-cell empty"></div>`;
+    }
+
+    // Days
+    const today = new Date();
+    const isThisMonth = today.getFullYear() === year && today.getMonth() === month;
+
+    for(let d = 1; d <= daysInMonth; d++) {
+        const loopDate = new Date(year, month, d);
+        const hijri = getHijriDate(loopDate);
+        const eventName = getIslamicEvent(hijri.day, hijri.month);
+        
+        let classes = "day-cell";
+        if(isThisMonth && d === today.getDate()) classes += " today";
+        if(loopDate.getDay() === 5) classes += " friday";
+
+        // Check LocalStorage for data
+        const dateKey = `${year}-${month+1}-${d}`;
+        const hasData = localStorage.getItem(`islamiq_data_${dateKey}`);
+
+        let dots = "";
+        if(eventName) {
+            let dotClass = "event-dot";
+            if(hijri.month === 9) dotClass += " ramadan";
+            dots += `<div class="${dotClass}"></div>`;
+        } else if(hasData) {
+            dots += `<div class="event-dot" style="background:var(--muted)"></div>`;
+        }
+
+        grid.innerHTML += `
+        <div class="${classes}" onclick="openModal(${year}, ${month}, ${d}, '${eventName || ''}', '${hijri.day} ${islamicMonths[hijri.month-1]}')">
+            <span class="g-date">${d}</span>
+            <span class="h-date">${hijri.day}</span>
+            ${dots}
+        </div>`;
+    }
+}
+
+function openModal(y, m, d, eventName, hijriStr) {
+    const mm = m + 1;
+    currentModalDateKey = `${y}-${mm}-${d}`;
+    const dateObj = new Date(y, m, d);
+    
+    document.getElementById('modal-date-title').innerText = `${d} ${trans[cur].months[m]} (${hijriStr})`;
+    document.getElementById('modal-islamic-event').innerText = eventName ? "★ " + eventName : "";
+    
+    // Load Data
+    const stored = JSON.parse(localStorage.getItem(`islamiq_data_${currentModalDateKey}`) || "{}");
+    const prayers = stored.prayers || [false, false, false, false, false];
+    const notes = stored.notes || "";
+    
+    const pNames = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+    const pHTML = pNames.map((n, i) => `
+        <div class="task-row">
+            <span>${trans[cur][n.toLowerCase()]}</span>
+            <input type="checkbox" id="chk-${i}" ${prayers[i] ? 'checked' : ''}>
+        </div>
+    `).join('');
+    
+    document.getElementById('modal-prayers').innerHTML = pHTML;
+    document.getElementById('modal-note').value = notes;
+    
+    document.getElementById('cal-modal').style.display = 'flex';
+}
+
+function closeModal() {
+    document.getElementById('cal-modal').style.display = 'none';
+}
+
+function saveDayData() {
+    const prayers = [];
+    for(let i=0; i<5; i++) {
+        prayers.push(document.getElementById(`chk-${i}`).checked);
+    }
+    const notes = document.getElementById('modal-note').value;
+    
+    const data = { prayers, notes };
+    localStorage.setItem(`islamiq_data_${currentModalDateKey}`, JSON.stringify(data));
+    
+    closeModal();
+    renderCalendar(); // Refresh to show dots
+    confetti({ particleCount: 50, spread: 70, origin: { y: 0.6 } });
+}
+
+/** --- GLOBAL TOGGLES & UTILS --- **/
+let darkMode = true;
+function toggleTheme() {
+    darkMode = !darkMode;
+    document.body.style.background = darkMode ? 'var(--bg)' : '#fdf6e3';
+    document.body.style.color = darkMode ? 'var(--text)' : '#111';
+    document.querySelectorAll('.glass').forEach(el => el.style.background = darkMode ? 'var(--card)' : '#fff');
+    document.getElementById('theme-toggle').innerText = darkMode ? 'Light Mode' : 'Dark Mode';
+}
+
+function countTasbih() {
+    tCount++; 
+    document.getElementById('t-num').innerText = tCount; 
+    if(tCount % 33 === 0) confetti();
+    let ts = parseInt(localStorage.getItem('tasbih'))||0;
+    ts++; localStorage.setItem('tasbih', ts);
+}
+
+// Qibla Logic
+let qiblaAngle = 0;
+function calculateQibla(lat, lon) {
+    const phiK = 21.4225 * Math.PI / 180;
+    const lambdaK = 39.8262 * Math.PI / 180;
+    const phi = lat * Math.PI / 180;
+    const lambda = lon * Math.PI / 180;
+    const y = Math.sin(lambdaK - lambda);
+    const x = Math.cos(phi) * Math.tan(phiK) - Math.sin(phi) * Math.cos(lambdaK - lambda);
+    let angle = Math.atan2(y, x) * 180 / Math.PI;
+    return (angle + 360) % 360;
+}
+
+function initCompass() {
+    navigator.geolocation.getCurrentPosition(position => {
+        qiblaAngle = calculateQibla(position.coords.latitude, position.coords.longitude);
+        document.getElementById('qibla-degrees').innerText = Math.round(qiblaAngle) + "°";
+        document.getElementById('qibla-needle').style.transform = `rotate(${qiblaAngle}deg)`;
+    });
+
+    if (window.DeviceOrientationEvent) {
+        window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+        window.addEventListener('deviceorientation', handleOrientation, true);
+    }
+}
+function handleOrientation(event) {
+    let heading = event.webkitCompassHeading || (360 - event.alpha);
+    if (heading !== undefined) {
+        document.getElementById('compass-rose').style.transform = `rotate(${-heading}deg)`;
+        document.getElementById('qibla-status').innerText = "Active";
+    }
+}
+
+function showTab(id, el) {
+    document.querySelectorAll('.screen').forEach(s => { s.classList.remove('active'); s.style.display = 'none'; });
+    const target = document.getElementById(id);
+    if(target) { target.classList.add('active'); target.style.display = 'block'; }
+    document.querySelectorAll('nav .nav-link').forEach(n => n.classList.remove('active'));
+    if(el) el.classList.add('active');
+    if(id === 'qibla-screen') {
+        initCompass();
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+            DeviceOrientationEvent.requestPermission().catch(()=>{});
+        }
+    }
+}
+
+/** --- DAILY POPUP --- **/
+const dailyContent = [
+    "Indeed, Allah is with those who fear Him. (Quran 9:36)",
+    "The best among you are those who learn the Quran and teach it.",
+    "And He found you lost and guided [you]. (Quran 93:7)",
+    "Pray as if you see Him.",
+    "Allah does not burden a soul beyond what it can bear. (Quran 2:286)",
+    "So remember Me; I will remember you. (Quran 2:152)",
+    "Verily, with hardship comes ease. (Quran 94:6)",
+    "The most honorable of you is the most righteous. (Quran 49:13)",
+    "Seek help through patience and prayer. (Quran 2:45)",
+    "Actions are judged by intentions.",
+    "And put your trust in Allah. (Quran 33:3)",
+    "Whoever relies upon Allah, He is sufficient for him. (Quran 65:3)",
+    "Allah is gentle with His servants. (Quran 42:19)",
+    "Speak good or remain silent."
+];
+function showDaily() {
+    const rand = dailyContent[Math.floor(Math.random()*dailyContent.length)];
+    document.getElementById('daily-text').innerText = rand;
+    document.getElementById('daily-popup').style.display='block';
+}
+function closeDaily() { document.getElementById('daily-popup').style.display='none'; }
+setTimeout(showDaily, 2000);
+
+// Initial Hijri Date on Home
+async function loadHijri() {
+    const h = getHijriDate(new Date());
+    const el = document.createElement('div'); el.style.textAlign='center'; el.style.margin='15px 0'; el.style.fontSize='0.9rem'; el.style.color='var(--primary)';
+    el.innerText = `${h.day} ${islamicMonths[h.month-1]} ${h.year} AH`;
+    document.getElementById('home').prepend(el);
+}
+loadHijri();
+</script>
+</body>
+</html>
